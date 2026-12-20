@@ -1,0 +1,34 @@
+# Local settings and credentials
+.env
+.env.*
+!.env.example
+.codex/auth.json
+.aws/
+*.pem
+*.key
+
+# Local wiki, request data and operation state
+/vault/
+/personal-wiki/
+/wiki-view/
+/data/
+/runtime/
+*.sqlite*
+*.db
+*.log
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+
+# macOS
+.DS_Store
