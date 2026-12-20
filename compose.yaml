@@ -1,0 +1,12 @@
+services:
+  wiki:
+    build: .
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:mode=1777
+    volumes:
+      - codex:/home/wiki/.codex
+volumes:
+  codex:

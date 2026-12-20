@@ -1,0 +1,8 @@
+**
+!requirements-test.txt
+!pytest.ini
+!tests/e2e/test_wiki.py
+!tests/fixtures/wiki/Index.md
+!tests/fixtures/wiki/Планы.md
+!tests/fixtures/wiki/Заметки.md
+!skills/wiki-agent/SKILL.md
