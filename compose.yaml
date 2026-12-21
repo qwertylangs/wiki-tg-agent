@@ -1,36 +1,74 @@
 name: wiki-knowledge
-
 x-worker: &worker
   init: true
   restart: unless-stopped
-  entrypoint: ["sleep", "infinity"]
   read_only: true
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   tmpfs:
     - /tmp:mode=1777
 
+x-health: &health
+  test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health',timeout=2)"]
+  interval: 5s
+  start_interval: 1s
+  start_period: 10s
+
 services:
   wiki:
     <<: *worker
     build:
       target: wiki
+    networks: [backend]
+    healthcheck: *health
+    environment:
+      WIKI_CODEX_MODEL: ${WIKI_CODEX_MODEL:-}
+      WIKI_CODEX_TIMEOUT_SECONDS: ${WIKI_CODEX_TIMEOUT_SECONDS:-300}
     volumes:
       - notes:/wiki
       - codex:/home/node/.codex
-  sync:
+  orchestrator:
     <<: *worker
     build:
-      target: sync
+      target: orchestrator
+    networks:
+      frontend:
+        aliases: [telegram-entry]
+      backend: {}
+    depends_on:
+      wiki:
+        condition: service_healthy
+    healthcheck: *health
+    secrets: [b2]
     volumes:
       - notes:/wiki
       - state:/state
+  bot:
+    <<: *worker
+    profiles: [telegram]
+    build:
+      target: bot
+    depends_on:
+      orchestrator:
+        condition: service_healthy
+    networks: [frontend]
+    secrets: [telegram]
+
+networks:
+  frontend:
+  backend:
+
+secrets:
+  telegram:
+    file: ${WIKI_TELEGRAM_FILE:-${HOME}/.config/wiki-telegram.env}
+  b2:
+    file: ${WIKI_B2_FILE:-${HOME}/.config/wiki-sync.env}
 
 volumes:
   notes:
-    name: wiki-notes-Knowledge
+    name: ${WIKI_NOTES_VOLUME:-wiki-notes-Knowledge}
   state:
-    name: wiki-state-Knowledge
+    name: ${WIKI_STATE_VOLUME:-wiki-state-Knowledge}
   codex:
     external: true
     name: ${WIKI_CODEX_VOLUME:-wiki-agent_codex}

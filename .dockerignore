@@ -1,3 +1,8 @@
 **
 !skills/wiki-agent/SKILL.md
 !sync_worker.py
+!rpc.py
+!wiki_server.py
+!orchestrator.py
+!bot.py
+!requirements.txt

@@ -1,12 +1,33 @@
-FROM node:22-bookworm-slim AS wiki
-COPY --from=python:3.12-slim-bookworm /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-RUN npm install -g @openai/codex@0.177.1 && install -d -o node -g node /wiki /home/node/.codex
+FROM node:22-bookworm-slim AS cli
+RUN npm install -g @openai/codex@0.177.1 && cp -L /usr/lib/*/libstdc++.so.6 /tmp/libstdc++.so.6
+
+FROM python:3.12-slim-bookworm AS base
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+COPY rpc.py /app/
+WORKDIR /app
+
+FROM base AS wiki
+COPY --from=cli /usr/local/bin/node /usr/local/bin/node
+COPY --from=cli /tmp/libstdc++.so.6 /usr/local/lib/
+COPY --from=cli /usr/local/lib/node_modules/@openai/codex /usr/local/lib/node_modules/@openai/codex
+RUN ldconfig && ln -s /usr/local/lib/node_modules/@openai/codex/bin/codex.js /usr/local/bin/codex \
+    && useradd --uid 1000 --create-home node && install -d -o node -g node /wiki /home/node/.codex
 COPY skills/wiki-agent/SKILL.md /home/node/.agents/skills/wiki-agent/SKILL.md
+COPY wiki_server.py /app/
 USER node
 WORKDIR /wiki
+CMD ["python", "/app/wiki_server.py"]
 
-FROM python:3.12-slim-bookworm AS sync
+FROM base AS orchestrator
 COPY --from=rclone/rclone:1.76.1 /usr/local/bin/rclone /usr/local/bin/rclone
 RUN install -d -o 1000 -g 1000 /wiki /state
-COPY sync_worker.py /app/
+COPY sync_worker.py orchestrator.py /app/
 USER 1000:1000
+CMD ["python", "orchestrator.py"]
+
+FROM base AS bot
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY bot.py .
+USER 1000:1000
+CMD ["python", "bot.py"]

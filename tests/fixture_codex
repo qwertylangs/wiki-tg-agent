@@ -1,0 +1,16 @@
+#!/bin/sh
+if [ "$1" = login ]; then
+    echo 'Logged in using ChatGPT'
+    exit
+fi
+read -r skill
+read -r question
+[ "$skill" = '$wiki-agent' ] || exit 1
+case "$question" in
+    test-marker)
+        echo "$*" | grep -q Telegram || exit 2
+        grep -q 'Маяк в 16:00' || exit 3
+        echo 'reply ok' ;;
+    hang) sleep 60 ;;
+    *) echo "terminal ok" ;;
+esac
