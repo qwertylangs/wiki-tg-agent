@@ -15,6 +15,7 @@ RUN useradd -m wiki && install -d -m 700 -o wiki -g wiki /home/wiki/.codex \
 COPY skills/wiki-agent/SKILL.md /home/wiki/.agents/skills/wiki-agent/SKILL.md
 COPY pytest.ini .
 COPY tests/ tests/
+RUN install -d -o wiki -g wiki /wiki
 USER wiki
 # Только для контейнера с доверенными синтетическими данными.
 RUN printf '%s\n' 'sandbox_mode = "danger-full-access"' 'approval_policy = "never"' \

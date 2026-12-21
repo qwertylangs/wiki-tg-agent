@@ -36,3 +36,17 @@ dist/
 
 # macOS
 .DS_Store
+
+# Credentials copied from the host or Docker
+*.env
+*.env.*
+!*.env.example
+.codex/
+.config/
+secrets/
+auth.json
+rclone.conf
+id_rsa
+id_ed25519
+*.p12
+*.pfx

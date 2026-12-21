@@ -6,3 +6,4 @@
 !tests/fixtures/wiki/Планы.md
 !tests/fixtures/wiki/Заметки.md
 !skills/wiki-agent/SKILL.md
+!sync_worker.py
