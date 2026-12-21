@@ -1,7 +1,0 @@
-FROM rclone/rclone:1.76.1 AS rclone
-FROM python:3.12-slim-bookworm
-COPY --from=rclone /usr/local/bin/rclone /usr/local/bin/rclone
-RUN rclone version && install -d -o 1000 -g 1000 /wiki /state
-COPY sync_worker.py /app/
-USER 1000:1000
-ENTRYPOINT ["python", "-B", "/app/sync_worker.py"]

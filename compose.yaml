@@ -1,12 +1,36 @@
+name: wiki-knowledge
+
+x-worker: &worker
+  init: true
+  restart: unless-stopped
+  entrypoint: ["sleep", "infinity"]
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs:
+    - /tmp:mode=1777
+
 services:
   wiki:
-    build: .
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    tmpfs:
-      - /tmp:mode=1777
+    <<: *worker
+    build:
+      target: wiki
     volumes:
-      - codex:/home/wiki/.codex
+      - notes:/wiki
+      - codex:/home/node/.codex
+  sync:
+    <<: *worker
+    build:
+      target: sync
+    volumes:
+      - notes:/wiki
+      - state:/state
+
 volumes:
+  notes:
+    name: wiki-notes-Knowledge
+  state:
+    name: wiki-state-Knowledge
   codex:
+    external: true
+    name: ${WIKI_CODEX_VOLUME:-wiki-agent_codex}
