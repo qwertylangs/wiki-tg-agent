@@ -6,22 +6,32 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY rpc.py /app/
 WORKDIR /app
 
+FROM base AS skills
+ARG SKILLS_REV
+COPY fetch_skills.py /app/
+RUN python /app/fetch_skills.py
+
 FROM base AS wiki
+ARG SKILLS_REV
+LABEL wiki.skills.revision=$SKILLS_REV
+COPY --from=skills /app/article-capture /home/node/.agents/skills/article-capture
+COPY --from=skills /app/learning-capture /home/node/.agents/skills/learning-capture
 COPY --from=cli /usr/local/bin/node /usr/local/bin/node
 COPY --from=cli /tmp/libstdc++.so.6 /usr/local/lib/
 COPY --from=cli /usr/local/lib/node_modules/@openai/codex /usr/local/lib/node_modules/@openai/codex
 RUN ldconfig && ln -s /usr/local/lib/node_modules/@openai/codex/bin/codex.js /usr/local/bin/codex \
     && useradd --uid 1000 --create-home node && install -d -o node -g node /wiki /home/node/.codex
 COPY skills/wiki-agent/SKILL.md /home/node/.agents/skills/wiki-agent/SKILL.md
-COPY wiki_server.py /app/
+COPY hooks.json /etc/codex/hooks.json
+COPY pretool.py pages.py wiki_server.py /app/
 USER node
 WORKDIR /wiki
 CMD ["python", "/app/wiki_server.py"]
 
 FROM base AS orchestrator
 COPY --from=rclone/rclone:1.76.1 /usr/local/bin/rclone /usr/local/bin/rclone
-RUN install -d -o 1000 -g 1000 /wiki /state
-COPY sync_worker.py orchestrator.py /app/
+RUN install -d -o 1000 -g 1000 /wiki /state /work
+COPY workspace.py sync_worker.py orchestrator.py /app/
 USER 1000:1000
 CMD ["python", "orchestrator.py"]
 

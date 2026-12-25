@@ -8,9 +8,11 @@ import wiki_request as host
 
 @pytest.mark.parametrize("action", ["stop", "restart", "update", "start"])
 def test_management(monkeypatch, tmp_path, action):
+    monkeypatch.setattr(host, "HERE", tmp_path)
+    (tmp_path / "runtime").mkdir()
     log = []
     monkeypatch.setenv("WIKI_TELEGRAM_FILE", str(tmp_path / "missing"))
-    monkeypatch.setattr(host.subprocess, "check_output", lambda *a, **k: b"")
+    monkeypatch.setattr(host.subprocess, "check_output", lambda args, **k: b"a"*40 if "ls-remote" in args else b"")
 
     def call(args, **opts):
         log.append(args)
@@ -38,3 +40,34 @@ def test_ask(monkeypatch, tty):
     monkeypatch.setattr(host, "client", client)
     host.main()
     client.assert_called_once_with("ask", input="question", text=True)
+
+
+@pytest.mark.parametrize("failure", ["github", "invalid-skill", None])
+def test_refresh(monkeypatch, tmp_path, failure):
+    monkeypatch.setattr(host, "HERE", tmp_path)
+    monkeypatch.setenv("WIKI_TELEGRAM_FILE", str(tmp_path / "missing"))
+    cache = tmp_path / "runtime/skills.rev"
+    cache.parent.mkdir()
+    cache.write_text("b"*40)
+    monkeypatch.setattr(host.subprocess, "check_output",
+                        Mock(side_effect=[b"", OSError() if failure == "github" else b"a"*40]))
+    monkeypatch.setattr(host.subprocess, "run", Mock())
+    calls = []
+
+    def compose(*args, **kwargs):
+        calls.append(args)
+        if "build" in args and failure == "invalid-skill":
+            raise host.subprocess.CalledProcessError(1, args)
+        return Mock(stdout="wiki\norchestrator\nbot")
+
+    monkeypatch.setattr(host, "compose", compose)
+    if failure:
+        with pytest.raises((OSError, host.subprocess.CalledProcessError)):
+            host.manage("update")
+        assert not any("stop" in a or "up" in a for a in calls)
+        assert cache.read_text() == "b"*40
+    else:
+        host.manage("update")
+        assert cache.read_text() == "a"*40
+        assert next(i for i,a in enumerate(calls) if "build" in a) < next(i for i,a in enumerate(calls) if "stop" in a)
+    assert calls[-1][-1] == "resume"

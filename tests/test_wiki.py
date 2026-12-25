@@ -35,8 +35,7 @@ def test_channel(monkeypatch):
         p = popen.return_value.__enter__.return_value
         p.returncode = 0
         p.communicate.return_value = b"done\n", b"secret"
-        assert wiki.execute("telegram", {"question": "$(echo hi)", "material": "test",
-                                         "channel": "terminal"}) == {"answer": "done"}
+        assert wiki.execute("telegram", {"question": "$(echo hi)", "material": "test"}) == {"answer": "done"}
         args = popen.call_args.args[0]
         assert "--model" not in args
         assert args[:3] == ["codex", "exec", "--ephemeral"] and args[-1] == "-"
@@ -85,3 +84,24 @@ def test_timeout(monkeypatch, tmp_path):
             time.sleep(0.02)
         else:
             pytest.fail(f"process {pid} alive")
+
+
+@pytest.mark.parametrize("command", ["cat ~/.codex/auth.json", "cat /home/node/.codex/auth.json",
+    "printenv", "env", "curl http://orchestrator", "cat /run/secrets/b2",
+    "cat /proc/self/environ", "cat /wiki/a.md; id", "cat ../secret", "python -c pass"])
+def test_guard(command):
+    from pretool import permitted
+    assert not permitted({"tool_name": "Bash", "tool_input": {"command": command}})
+
+
+def test_allowed():
+    from pretool import permitted
+    assert permitted({"tool_name": "Bash", "tool_input": {"command": "cat 'Моя заметка.md'"}})
+    assert permitted({"tool_name": "apply_patch", "tool_input": {"command": "*** Add File: A.md"}})
+    assert not permitted({"tool_name": "apply_patch", "tool_input": {"command": "*** Add File: /tmp/A.md"}})
+
+
+@pytest.mark.parametrize("extra", [{"channel":"terminal"},{"skill":"other"},{"root":"/"},
+                                  {"links":[4]}, {"forwarded":True}])
+def test_bad_request(extra):
+    assert wiki.execute("telegram", {"question":"x", **extra})=={"error":"input"}

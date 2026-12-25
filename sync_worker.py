@@ -6,9 +6,9 @@ import subprocess
 import sys
 
 
-def main():
+def remote(stream):
     config = {}
-    for line in sys.stdin:
+    for line in stream:
         key, sep, value = line.partition("=")
         if sep:
             config[key] = value.strip().strip("'\"")
@@ -26,7 +26,32 @@ def main():
                     SECRET_ACCESS_KEY=config["B2_APPLICATION_KEY"])
     env = {**os.environ, **{"RCLONE_CONFIG_B_" + k: v for k, v in settings.items()}}
 
-    root = f"b:{bucket}/Knowledge"
+    return f"b:{bucket}/Knowledge", env
+
+
+def main():
+    root, env = remote(sys.stdin)
+    if sys.argv[1:]:
+        import json
+        import hashlib
+        if len(sys.argv) != 3 or sys.argv[1] != "verify":
+            sys.exit(1)
+        expected = json.loads(sys.argv[2])
+        cmd = ["rclone", "--config", "/dev/null"]
+        objects = json.loads(subprocess.check_output(
+            [*cmd, "lsjson", root, "--recursive", "--files-only"], env=env))
+        paths = {o["Path"] for o in objects}
+        for path, digest in expected.items():
+            if path not in paths:
+                if digest is not None:
+                    sys.exit(1)
+                continue
+            if digest is None:
+                sys.exit(1)
+            data = subprocess.check_output([*cmd, "cat", root + "/" + path], env=env)
+            if hashlib.sha256(data).hexdigest() != digest:
+                sys.exit(1)
+        return
     marker = Path("/state/initialized")
     cmd = ["rclone", "--config", "/dev/null", "bisync", root, "/wiki",
            "--workdir", "/state", "--conflict-resolve", "newer"]

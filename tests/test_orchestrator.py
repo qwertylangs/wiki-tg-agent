@@ -12,7 +12,9 @@ import orchestrator as mod
 def app(monkeypatch, tmp_path):
     monkeypatch.setattr(mod, "sync", Mock())
     monkeypatch.setattr(mod, "post", Mock(side_effect=[{"ok": True}, {"answer": "result"}]))
-    return mod.Orchestrator(tmp_path)
+    for folder in ["notes", "work"]:
+        (tmp_path / folder).mkdir()
+    return mod.Orchestrator(tmp_path, tmp_path / "notes", tmp_path / "work")
 
 
 @pytest.mark.parametrize("data", [{}, {"question": " "}, {"question": "x", "channel": "terminal"}])
@@ -104,3 +106,74 @@ def test_drain(app):
         assert drain.result()["ok"]
     assert app.ask("terminal", {"question": "x"})["code"] == 1
     assert mod.sync.call_count == 2
+
+
+@pytest.mark.parametrize("failure", ["timeout","codex","invalid","conflict","final","verify","ok"])
+def test_accept(app, failure):
+    ws = app.workspace
+    (ws.notes/"note.md").write_text("before")
+
+    def reply(host, route, data):
+        if route == "/login":
+            return {"ok": True}
+        (ws.work/"note.md").write_text("after")
+        if failure == "invalid":
+            (ws.work/"bad.txt").touch()
+        return {"error":failure} if failure in ("timeout","codex") else {"answer":"ok"}
+
+    mod.post.side_effect = reply
+    remote = {"note.md": b"before"}
+    def worker(*args):
+        if args:
+            import json, hashlib
+            if failure == "conflict":
+                remote["note.md"] = b"device"
+            if json.loads(args[1]) != {p:hashlib.sha256(v).hexdigest() for p,v in remote.items()}:
+                raise ValueError("Конфликт")
+        elif mod.sync.call_count > 1:
+            if failure == "final":
+                raise OSError()
+            if failure not in ("verify","conflict"):
+                remote["note.md"] = (ws.notes/"note.md").read_bytes()
+    mod.sync.side_effect = worker
+    out = app.ask("telegram", {"question":"Исправь note"})
+    assert mod.post.call_count==2
+    assert sum(not call.args for call in mod.sync.call_args_list)==2
+    assert app.pending.exists() == (failure in ("final","verify"))
+    assert (out["code"]==0)==(failure=="ok")
+    if failure=="conflict":
+        assert remote["note.md"]==b"device"
+    if failure in ("final","verify"):
+        assert "note.md" in out["text"] and "не подтверждена" in out["text"]
+    if failure=="ok":
+        assert "B2 подтверждена" in out["text"]
+    assert (ws.notes/"note.md").read_text()==("after" if failure in ("final","verify","ok") else "before")
+
+
+def test_verify_move(monkeypatch, app):
+    import json
+    from pathlib import Path
+    from hashlib import sha256
+    paths = {Path("AI/новый.md"):b"one", Path("старый.md"):None}
+    mod.check_remote(paths)
+    command, manifest = mod.sync.call_args.args
+    assert command=="verify"
+    assert json.loads(manifest)=={"AI/новый.md":sha256(b"one").hexdigest(), "старый.md":None}
+    import sync_worker
+    monkeypatch.setattr(sys := sync_worker.sys, "argv", ["worker",command,manifest])
+    for files, ok in [([],False), (list(paths),False), ([next(iter(paths))],True)]:
+        monkeypatch.setattr(sys, "stdin", io.StringIO(
+            "B2_KEY_ID=k\nB2_APPLICATION_KEY=x\nB2_BUCKET=testkb\nB2_ENDPOINT=s3.us-west-004.backblazeb2.com\n"))
+        monkeypatch.setattr(sync_worker.subprocess,"check_output",Mock(side_effect=[
+            json.dumps([{"Path":str(p)} for p in files]).encode(),b"one"]))
+        if ok:
+            sync_worker.main()
+        else:
+            with pytest.raises(SystemExit):
+                sync_worker.main()
+
+
+@pytest.mark.parametrize("extra", [{"root":"/"}, {"skill":"test"}, {"links": "invalid"}])
+def test_bad_attachment(app,extra):
+    assert app.ask("telegram", {"question": "test", **extra})["code"]==1
+    mod.post.assert_not_called()

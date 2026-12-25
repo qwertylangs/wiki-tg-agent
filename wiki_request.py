@@ -2,6 +2,7 @@
 import fcntl
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -15,6 +16,19 @@ def compose(*args, **kwargs):
 
 def client(action, **kwargs):
     compose("exec", "-T", "orchestrator", "python", "orchestrator.py", action, **kwargs)
+
+
+def skill_revision(update):
+    cached = HERE / "runtime/skills.rev"
+    if not update and cached.exists():
+        rev = cached.read_text().strip()
+    else:
+        rev = subprocess.check_output(
+            ["git", "ls-remote", "--exit-code", "https://github.com/qwertylangs/agent-skills.git",
+             "refs/heads/main"], timeout=30).decode().partition("\t")[0]
+    if not re.fullmatch("[a-f0-9]{40}", rev):
+        raise ValueError("Некорректная ревизия agent-skills")
+    return rev
 
 
 def manage(action):
@@ -38,14 +52,20 @@ def manage(action):
                              ("WIKI_B2_FILE", "~/.config/wiki-sync.env")]:
             os.environ[key] = str(Path(os.getenv(key) or default).expanduser().resolve())
         telegram = Path(os.environ["WIKI_TELEGRAM_FILE"]).is_file()
+        profile = ALL if telegram else ()
+        revision = skill_revision(action == "update")
+        os.environ["SKILLS_REV"] = revision
+        compose(*profile, "build", "wiki", "orchestrator", *(["bot"] if telegram else []))
+        cached = HERE / "runtime/skills.rev"
+        cached.with_suffix(".tmp").write_text(revision)
+        cached.with_suffix(".tmp").replace(cached)
         volume = os.getenv("WIKI_CODEX_VOLUME") or "wiki-agent_codex"
         subprocess.run(["docker", "volume", "create", "--", volume],
                        check=True, stdout=subprocess.DEVNULL)
         if "bot" in running:
             compose(*ALL, "stop", "bot")
-        profile = ALL if telegram else ()
         extra = ["--force-recreate"] if action == "restart" else []
-        compose(*profile, "up", "-d", "--build", "--wait", *extra, "wiki", "orchestrator")
+        compose(*profile, "up", "-d", "--no-build", "--wait", *extra, "wiki", "orchestrator")
     except BaseException:
         if draining:
             client("resume")
@@ -53,7 +73,7 @@ def manage(action):
     if draining:
         client("resume")
     if telegram:
-        compose(*ALL, "up", "-d", "--build", "--no-deps", "--force-recreate", "--wait", "bot")
+        compose(*ALL, "up", "-d", "--no-build", "--no-deps", "--force-recreate", "--wait", "bot")
 
 
 def main():

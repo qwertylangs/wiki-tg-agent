@@ -59,3 +59,26 @@ def server(address, routes):
     service = ThreadingHTTPServer(address, Handler)
     service.routes = routes
     return service
+
+
+IMPORT = "Разбери пересланный материал и сохрани новые знания."
+
+
+def valid_request(data, channel):
+    if not isinstance(data, dict) or channel not in ("telegram", "terminal"):
+        return False
+    if data.keys() - ({"question", "material", "links", "forwarded", "source"}
+                      if channel == "telegram" else {"question"}):
+        return False
+    question = data.get("question")
+    material = data.get("material", "")
+    links = data.get("links", [])
+    if not (isinstance(question, str) and question.strip() and isinstance(material, str)
+            and isinstance(links, list) and all(isinstance(s, str) and
+                s.startswith(("http://", "https://")) for s in links)):
+        return False
+    if "source" in data and not (isinstance(data["source"], str)
+                                  and data["source"].startswith("https://t.me/")):
+        return False
+    return "forwarded" not in data or (data["forwarded"] is True and question == IMPORT
+                                       and bool(material.strip()))

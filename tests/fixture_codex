@@ -7,10 +7,18 @@ read -r skill
 read -r question
 [ "$skill" = '$wiki-agent' ] || exit 1
 case "$question" in
+    Разбери*)
+        grep -q 'Маяк в 16:00' || exit 3
+        python -c "print('a'*4096+'b'*100)" ;;
     test-marker)
         echo "$*" | grep -q Telegram || exit 2
         grep -q 'Маяк в 16:00' || exit 3
         echo 'reply ok' ;;
-    hang) sleep 60 ;;
+    write) test ! -e /wiki/stale.md || exit 4
+        echo hello > /wiki/new.md
+        echo "terminal ok" ;;
+    read) grep -q hello /wiki/new.md || exit 5
+        echo "terminal ok" ;;
+    hang) echo partial > /wiki/new.md; sleep 60 ;;
     *) echo "terminal ok" ;;
 esac

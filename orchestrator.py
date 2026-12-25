@@ -6,7 +6,8 @@ import subprocess
 import sys
 import threading
 
-from rpc import post, server
+from workspace import Workspace, RollbackFailed
+from rpc import post, server, valid_request
 
 LOCAL = "127.0.0.1"
 ERRORS = {
@@ -15,14 +16,22 @@ ERRORS = {
     "timeout": "Codex превысил отведённое время.",
     "codex": "Ошибка Codex.",
 }
-UNKNOWN = "Связь с wiki прервана. Запросы остановлены до сверки состояния."
+UNKNOWN = "Результат предыдущей операции неизвестен. Запросы остановлены до сверки состояния."
 TRANSPORT = (OSError, http.client.HTTPException, ValueError)
 
 
-def sync():
+def sync(*args):
     with open("/run/secrets/b2", "rb") as config:
-        subprocess.run([sys.executable, "/app/sync_worker.py"], stdin=config, check=True,
+        subprocess.run([sys.executable, "/app/sync_worker.py", *args], stdin=config, check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def check_remote(files):
+    import hashlib
+    import json
+    manifest = {str(path): hashlib.sha256(body).hexdigest() if body is not None else None
+                for path, body in files.items()}
+    sync("verify", json.dumps(manifest, ensure_ascii=False))
 
 
 def result(code, text):
@@ -30,7 +39,8 @@ def result(code, text):
 
 
 class Orchestrator:
-    def __init__(self, state=Path("/state")):
+    def __init__(self, state=Path("/state"), notes=Path("/wiki"), work=Path("/work")):
+        self.workspace = Workspace(notes, work)
         self.lock = threading.Lock()
         self.stopping = threading.Event()
         self.pending = state / "codex-pending"
@@ -45,10 +55,7 @@ class Orchestrator:
         return {"ok": True}
 
     def ask(self, channel, data):
-        question = data.get("question")
-        material = data.get("material", "")
-        if (not isinstance(question, str) or not question.strip()
-                or not isinstance(material, str) or data.keys() - {"question", "material"}):
+        if not valid_request(data, channel):
             return result(1, "Некорректный запрос.")
         with self.lock:
             if self.stopping.is_set():
@@ -62,6 +69,7 @@ class Orchestrator:
                 return result(1, "Сервис wiki недоступен.")
             try:
                 sync()
+                self.workspace.prepare()
                 self.pending.touch(exist_ok=False)
             except (OSError, subprocess.CalledProcessError):
                 return result(1, "Не удалось обновить вики. Codex не запускался.")
@@ -75,16 +83,36 @@ class Orchestrator:
             if not isinstance(reply, dict) or reply.get("error") == "busy":
                 return result(2, UNKNOWN)
             answer = reply.get("answer")
+            changed = {}
             failure = ""
             if not isinstance(answer, str) or not answer.strip():
                 failure = ERRORS.get(reply.get("error"), ERRORS["codex"])
-                if channel == "terminal":
-                    failure += " Возможны частичные правки."
-            self.pending.unlink()
+            else:
+                try:
+                    ws = self.workspace
+                    delta = ws.changes(data)
+                    if delta:
+                        check_remote({p: ws.before.get(p) for p in delta})
+                        ws.apply(delta)
+                        changed = delta
+                except subprocess.CalledProcessError:
+                    failure = "Правки не приняты. Конфликт версий или ошибка сверки с B2."
+                except RollbackFailed:
+                    return result(2, UNKNOWN)
+                except (ValueError, OSError) as exc:
+                    reason = str(exc) if type(exc) is ValueError else "Не удалось проверить или записать файлы"
+                    failure = "Правки не приняты. " + reason
             try:
                 sync()
-            except (OSError, subprocess.CalledProcessError):
-                return result(3, (failure + " Запись в B2 не подтверждена.").strip())
+                if changed:
+                    check_remote(changed)
+                    answer += "\n\nЗапись в B2 подтверждена."
+            except (OSError, ValueError, subprocess.CalledProcessError):
+                if not changed:
+                    self.pending.unlink()
+                paths = ", ".join(map(str, sorted(changed)))
+                return result(3, (failure + paths + " Запись в B2 не подтверждена.").strip())
+            self.pending.unlink()
             return result(2, failure) if failure else result(0, answer)
 
 

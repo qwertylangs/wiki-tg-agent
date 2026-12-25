@@ -10,7 +10,7 @@ from aiogram.exceptions import TelegramRetryAfter
 from aiogram.types import Message
 from aiogram.utils.token import TokenValidationError, validate_token
 
-from rpc import post
+from rpc import IMPORT, post
 
 
 def config(path):
@@ -30,16 +30,44 @@ def config(path):
         sys.exit("Проверь TELEGRAM_OWNER_ID и TELEGRAM_BOT_TOKEN.")
 
 
+def urls(message):
+    entities = message.entities if message.text else message.caption_entities
+    for entity in entities or []:
+        if entity.type == "text_link" and entity.url:
+            url = entity.url
+        elif entity.type == "url":
+            url = entity.extract_from(message.text or message.caption)
+        else:
+            continue
+        if url.startswith(("https://", "http://")):
+            yield url
+
+
 def request(message, owner):
     if (message.chat.type != "private" or not message.from_user
-            or message.from_user.id != owner or message.from_user.is_bot
-            or message.forward_origin or not message.text or not message.text.strip()
-            or message.text.startswith("/")):
+            or message.from_user.id != owner or message.from_user.is_bot):
         return None
-    data = {"question": message.text}
-    original = message.reply_to_message
+    if message.forward_origin:
+        original = message
+        data = {"question": IMPORT, "forwarded": True}
+        if not (message.text or message.caption or "").strip():
+            # Telegram присылает каждое вложение альбома отдельным сообщением.
+            return None if message.media_group_id else {}
+    elif message.text and message.text.strip() and not message.text.startswith("/"):
+        data = {"question": message.text}
+        original = message.reply_to_message
+    else:
+        return None
+    links = list(urls(message))
     if original and (original.text or original.caption):
         data["material"] = original.text or original.caption
+        if original is not message:
+            links.extend(urls(original))
+        source = original.forward_origin
+        if source and source.type == "channel" and source.chat.username:
+            data["source"] = f"https://t.me/{source.chat.username}/{source.message_id}"
+    if links:
+        data["links"] = list(dict.fromkeys(links))
     return data
 
 
@@ -67,7 +95,10 @@ async def deliver(method, text):
 
 async def handle(message: Message, owner: int):
     data = request(message, owner)
+    if data is None:
+        return
     if not data:
+        await deliver(message.answer, "Пришли текст или публичную ссылку.")
         return
     status = await deliver(message.answer, "Обрабатываю…")
     try:

@@ -30,11 +30,18 @@ def test_config(tmp_path, owner):
 origin = {"type": "hidden_user", "date": 12345678, "sender_user_name": "author"}
 
 
+def photo_message(**fields):
+    return message(text=None, photo=[
+        dict(file_id="small", file_unique_id="s", width=90, height=90),
+        dict(file_id="large", file_unique_id="l", width=800, height=800),
+    ], **fields)
+
+
 @pytest.mark.parametrize("fields", [
     {"from": None}, {"chat": {"type": "group", "id": -1}},
     {"from": {"id": 17, "is_bot": False, "first_name": "B"}},
     {"text": "/start"}, {"text": "/id abc"}, {"text": None},
-    {"forward_origin": origin}, {"text": "   "},
+    {"from": {"id": 42, "is_bot": True, "first_name":"bot"}, "forward_origin":origin}, {"text": "   "},
 ])
 def test_rejected(monkeypatch, fields):
     post = Mock()
@@ -97,3 +104,102 @@ def test_error(monkeypatch):
     asyncio.run(bot.handle(message(), 42))
     assert "SECRET" not in str(status.edit_text.call_args)
     assert post.call_count == 1
+
+
+def test_forward_links():
+    forward = {"type":"channel", "date":12345678, "message_id":77,
+               "chat":{"id":-100, "type":"channel", "username":"testfeed"}}
+    msg = message(forward_origin=forward, text=None, caption="🙂 https://a.ru X",
+                  caption_entities=[dict(type="url", offset=3, length=12),
+                                    dict(type="text_link", offset=16, length=1, url="https://b.ru")])
+    assert bot.request(msg,42)==dict(question=bot.IMPORT,forwarded=True,
+        material=msg.caption,links=["https://a.ru","https://b.ru"], source="https://t.me/testfeed/77")
+    assert bot.request(msg,999) is None
+    assert bot.request(message(text="/ignore",forward_origin=origin),42)==dict(
+        question=bot.IMPORT,forwarded=True,material="/ignore")
+
+
+def test_empty_forward(monkeypatch):
+    send = AsyncMock()
+    monkeypatch.setattr(Message, "answer", send)
+    monkeypatch.setattr(bot,"post",Mock())
+    asyncio.run(bot.handle(message(forward_origin=origin,text=None),42))
+    send.assert_called_once()
+    bot.post.assert_not_called()
+
+
+@pytest.mark.parametrize("caption", [None, "Что показано на фото?", "https://example.com/"])
+def test_direct_photo_is_ignored(monkeypatch, caption):
+    send = AsyncMock()
+    post = Mock()
+    monkeypatch.setattr(Message, "answer", send)
+    monkeypatch.setattr(bot, "post", post)
+    asyncio.run(bot.handle(photo_message(caption=caption), 42))
+    send.assert_not_awaited()
+    post.assert_not_called()
+
+
+@pytest.mark.parametrize("caption", [None, "   "])
+def test_single_forwarded_photo_without_caption(monkeypatch, caption):
+    send = AsyncMock()
+    post = Mock()
+    monkeypatch.setattr(Message, "answer", send)
+    monkeypatch.setattr(bot, "post", post)
+    asyncio.run(bot.handle(photo_message(forward_origin=origin, caption=caption), 42))
+    send.assert_awaited_once_with("Пришли текст или публичную ссылку.", parse_mode=None)
+    post.assert_not_called()
+
+
+def test_forwarded_photo_post_with_link(monkeypatch):
+    url = "https://example.com/article"
+    channel = {"type": "channel", "date": 12345678, "message_id": 77,
+               "chat": {"id": -100, "type": "channel", "username": "testfeed"}}
+    item = photo_message(
+        forward_origin=channel, caption="Читайте статью",
+        caption_entities=[dict(type="text_link", offset=8, length=6, url=url)],
+    )
+    post = Mock(return_value={"text": "Сохранено"})
+    monkeypatch.setattr(bot, "post", post)
+    monkeypatch.setattr(Message, "answer", AsyncMock(return_value=Mock(edit_text=AsyncMock())))
+    asyncio.run(bot.handle(item, 42))
+    post.assert_called_once_with("telegram-entry", "/ask", {
+        "question": bot.IMPORT, "forwarded": True, "material": "Читайте статью",
+        "links": [url], "source": "https://t.me/testfeed/77",
+    })
+
+
+def test_reply_to_photo_uses_only_caption():
+    photo = photo_message(caption="Схема поиска")
+    reply = message(text="Объясни подпись", reply_to_message=photo)
+    assert bot.request(reply, 42) == {"question": "Объясни подпись", "material": "Схема поиска"}
+
+
+@pytest.mark.parametrize("caption_index", [0, 3, 6, None])
+def test_forwarded_album(monkeypatch, caption_index):
+    status = Mock(edit_text=AsyncMock())
+    send = AsyncMock(return_value=status)
+    monkeypatch.setattr(Message, "answer", send)
+    post = Mock(return_value={"text": "Сохранено"})
+    monkeypatch.setattr(bot, "post", post)
+    url = "https://example.com/article"
+
+    async def forward():
+        for i in range(7):
+            fields = {}
+            if i == caption_index:
+                fields["caption"] = "Статья"
+                fields["caption_entities"] = [dict(type="text_link", offset=0, length=6, url=url)]
+            item = photo_message(message_id=i + 1, forward_origin=origin,
+                                 media_group_id="album", **fields)
+            await bot.handle(item, 42)
+
+    asyncio.run(forward())
+    if caption_index is None:
+        post.assert_not_called()
+        send.assert_not_awaited()
+        return
+    post.assert_called_once_with("telegram-entry", "/ask", {
+        "question": bot.IMPORT, "forwarded": True, "material": "Статья", "links": [url],
+    })
+    send.assert_awaited_once_with("Обрабатываю…", parse_mode=None)
+    status.edit_text.assert_awaited_once_with("Сохранено", parse_mode=None)

@@ -3,6 +3,8 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import shutil
+import sys
 import time
 import uuid
 
@@ -23,9 +25,13 @@ def test_stack(tmp_path):
 import sys
 from pathlib import Path
 assert "TEST_SECRET" in sys.stdin.read()
+if sys.argv[1:]: sys.exit(0)
 with open("/state/passes", "a") as f:
     f.write("x")
 Path("/wiki/Index.md").touch()
+Path("/wiki/English").mkdir(exist_ok=True)
+Path("/wiki/English/private.md").write_text("private")
+Path("/wiki/.hidden.md").touch()
 """)
     override = tmp_path / "override.json"
     override.write_text(json.dumps({"services": {
@@ -43,6 +49,8 @@ Path("/wiki/Index.md").touch()
                WIKI_B2_FILE=str(b2), COMPOSE_FILE=f"{ROOT}/compose.yaml:{override}")
 
     def command(*args, check=True, data=None):
+        if args[0] == "make" and not shutil.which("make"):
+            args = (sys.executable, "wiki_request.py", *args[1:])
         return subprocess.run(args, cwd=ROOT, env=env, input=data, text=True, capture_output=True,
                               check=check, timeout=180)
 
@@ -64,7 +72,7 @@ Path("/wiki/Index.md").touch()
         assert not boot.returncode, boot.stderr[-1500:]
         wait_bot()
         ids = dc("ps", "-q").stdout.split()
-        assert len(ids) == 3 and passes() == "xx"
+        assert len(ids) == 3 and passes() == "xxxx"
         for name in ("wiki", "orchestrator", "bot"):
             assert not dc("port", name, "8080", check=False).stdout.strip()
             dc("exec", "-T", name, "test", "!", "-S", "/var/run/docker.sock")
@@ -79,19 +87,28 @@ for addr in ['orchestrator', 'telegram-entry']:
         continue
     raise AssertionError(addr)
 """)
-        for _ in range(2):
-            assert "terminal ok" in command("make", "ask", data="test").stdout
-        assert passes() == "xxxxxx" and sorted(ids) == sorted(dc("ps", "-q").stdout.split())
+        dc("exec", "-T", "wiki", "sh", "-ec",
+           "test ! -e /wiki/English && test ! -e /wiki/.hidden.md && touch /wiki/stale.md")
+        dc("exec", "-T", "orchestrator", "test", "!", "-e", "/wiki/stale.md")
+        for request in ("write", "read"):
+            assert "terminal ok" in command("make", "ask", data=request).stdout
+        assert passes() == "xxxxxxxx" and sorted(ids) == sorted(dc("ps", "-q").stdout.split())
         timeout = command("make", "ask", data="hang", check=False)
-        assert timeout.returncode and "время" in timeout.stderr and len(passes()) == 8
+        assert timeout.returncode and "время" in timeout.stderr and len(passes()) == 10
+        assert dc("exec", "-T", "orchestrator", "cat", "/wiki/new.md").stdout.strip()=="hello"
+        dc("exec", "-T", "orchestrator", "touch", "/state/codex-pending")
+        blocked = command("make", "ask", data="test", check=False)
+        assert blocked.returncode and "сверки" in blocked.stderr
+        dc("exec", "-T", "orchestrator", "unlink", "/state/codex-pending")
         command("make", "restart")
         wait_bot()
-        assert len(passes()) == 10
+        assert len(passes()) == 14
+        assert "terminal ok" in command("make", "ask", data="read").stdout
         telegram.rename(tmp_path / "removed")
         command("make", "start")
         assert len(dc("ps", "-q").stdout.split()) == 2
         assert "terminal ok" in command("make", "ask", data="last").stdout
-        assert len(passes()) == 12
+        assert len(passes()) == 18
         logs = dc("logs").stdout
         assert all(marker not in logs for marker in ["TEST_SECRET", "FAKE_TOKEN", "test-marker"])
     finally:

@@ -19,13 +19,15 @@ services:
     <<: *worker
     build:
       target: wiki
+      args:
+        SKILLS_REV: ${SKILLS_REV:-}
     networks: [backend]
     healthcheck: *health
     environment:
       WIKI_CODEX_MODEL: ${WIKI_CODEX_MODEL:-}
       WIKI_CODEX_TIMEOUT_SECONDS: ${WIKI_CODEX_TIMEOUT_SECONDS:-300}
     volumes:
-      - notes:/wiki
+      - work:/wiki
       - codex:/home/node/.codex
   orchestrator:
     <<: *worker
@@ -43,6 +45,7 @@ services:
     volumes:
       - notes:/wiki
       - state:/state
+      - work:/work
   bot:
     <<: *worker
     profiles: [telegram]
@@ -65,6 +68,7 @@ secrets:
     file: ${WIKI_B2_FILE:-${HOME}/.config/wiki-sync.env}
 
 volumes:
+  work:
   notes:
     name: ${WIKI_NOTES_VOLUME:-wiki-notes-Knowledge}
   state:

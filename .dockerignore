@@ -4,5 +4,11 @@
 !rpc.py
 !wiki_server.py
 !orchestrator.py
+!workspace.py
 !bot.py
 !requirements.txt
+
+!hooks.json
+!pretool.py
+!pages.py
+!fetch_skills.py
