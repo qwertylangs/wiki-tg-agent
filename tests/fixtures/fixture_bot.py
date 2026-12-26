@@ -2,7 +2,7 @@
 import asyncio
 from unittest.mock import AsyncMock, Mock
 from pathlib import Path
-import bot
+from wiki_agent import bot
 
 token, owner = bot.config(Path("/run/secrets/telegram"))
 

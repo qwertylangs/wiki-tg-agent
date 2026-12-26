@@ -4,6 +4,13 @@
 
 **Для локальной проверки используй `make test-start`.** Обычный `make start` по умолчанию использует рабочие тома и `~/.config/wiki-sync.env`. Команды `test-*` задают тестовое окружение только на время вызова.
 
+## Структура проекта
+
+- [src/wiki_agent/](src/wiki_agent/) содержит [бота](src/wiki_agent/bot.py), [общий протокол](src/wiki_agent/rpc.py) и код двух контейнеров. [Оркестратор](src/wiki_agent/orchestrator/) управляет запросами и обменом с B2. [Wiki](src/wiki_agent/wiki/) запускает Codex и читает публичные страницы.
+- В [scripts/](scripts/) лежат клиент для управления Compose на хосте и скрипт загрузки скиллов при сборке.
+- [skills/](skills/) содержит правила Wiki Agent. В [docs/](docs/) собраны описание MVP и результаты экспериментов, в [openspec/](openspec/) — спецификации и история изменений.
+- В [tests/](tests/) тесты разделены по уровню проверки. [Программы для тестовых контейнеров](tests/fixtures/) подключаются только во время проверок.
+
 ## Отдельный проект для проверки на Mac
 
 На хосте нужны Python 3, Make и Docker с Compose. Создай отдельный закрытый бакет B2 и ключ чтения и записи только для него. Заполни `~/.config/wiki-sync-test.env` по образцу ниже. Помести в бакет синтетические `Knowledge/Index.md` и заметки. В корне проекта доступны пять команд без ручного `export`.
@@ -51,7 +58,7 @@ docker compose exec wiki codex login status
 
 Если сессии нет, выполни `make login` и подтверди код в ChatGPT. Перед первым запросом проверь, что весь раздел `Knowledge/` разрешён для Codex и не содержит закрытых данных. Если общего `Index.md` нет, агент ищет индексы в разделах.
 
-Если на VPS нет Make, используй `python3 wiki_request.py start`, `python3 wiki_request.py ask` и `python3 wiki_request.py update`. Для тестовых запусков нужны отдельные параметры Compose и тестовые тома.
+Если на VPS нет Make, используй `python3 scripts/wiki_request.py start`, `python3 scripts/wiki_request.py ask` и `python3 scripts/wiki_request.py update`. Для тестовых запусков нужны отдельные параметры Compose и тестовые тома.
 
 ## Обновление скиллов
 
@@ -64,7 +71,7 @@ docker compose exec wiki codex login status
 Проверка двух сборок, их меток и содержимого без сети при запуске:
 
 ```sh
-STACK_TEST=1 .venv/bin/python -m pytest -q tests/test_build.py
+STACK_TEST=1 .venv/bin/python -m pytest -q tests/integration/test_build.py
 docker image inspect wiki-agent-check-wiki --format '{{index .Config.Labels "wiki.skills.revision"}}'
 ```
 
@@ -103,7 +110,7 @@ printf '%s\n' 'Какие темы есть в индексе? Ничего не
 
 ## Доступ и сбои
 
-В [Compose](compose.yaml) бот проверяет владельца и обращается по HTTP к [оркестратору](orchestrator.py). Терминал обращается к нему через отдельный локальный вход. Оркестратор выполняет запросы последовательно. Только он получает файл B2. [Сервис wiki](wiki_server.py) запускает Codex без shell, с [правилами вики](skills/wiki-agent/SKILL.md) и заметками в `/wiki`. Сервисы не публикуют порты на хосте.
+В [Compose](compose.yaml) бот проверяет владельца и обращается по HTTP к [оркестратору](src/wiki_agent/orchestrator/main.py). Терминал обращается к нему через отдельный локальный вход. Оркестратор выполняет запросы последовательно. Только он получает файл B2. [Сервис wiki](src/wiki_agent/wiki/server.py) запускает Codex без shell, с [правилами вики](skills/wiki-agent/SKILL.md) и заметками в `/wiki`. Сервисы не публикуют порты на хосте.
 
 Codex получает отдельную рабочую копию Markdown в `wiki:/wiki`. Постоянная копия находится в `orchestrator:/wiki`. Системный PreToolUse проверяет команды, инструкции запрещают раскрытие секретов. Это фильтр. Сам CLI видит том сессии ChatGPT. Не передавай секреты.
 
@@ -121,15 +128,17 @@ Codex получает отдельную рабочую копию Markdown в 
 
 ## Автотесты
 
-Для тестов нужен Python 3.12. Сквозной тест подменяет Codex, Telegram и хранилище. Он создаёт отдельный проект со случайным именем и удаляет только его тестовые тома.
+Для тестов нужен Python 3.12. По умолчанию pytest запускает локальные проверки из `tests/unit/`. Для остальных проверок нужны явные флаги.
+
+Сквозной тест в `tests/e2e/` подменяет Codex, Telegram и хранилище. Он создаёт отдельный проект со случайным именем и удаляет только его тестовые тома. Запускай его до проверки хука в `tests/integration/`, чтобы собрать образ wiki.
 
 ```sh
 uv venv --python 3.12
 uv pip install pytest -r requirements.txt
 .venv/bin/python -m pytest -q
-STACK_TEST=1 .venv/bin/python -m pytest -q tests/test_stack.py tests/test_hook_live.py
+STACK_TEST=1 .venv/bin/python -m pytest -q tests/e2e/test_stack.py tests/integration/test_hook.py
 docker build --target orchestrator -t wiki-agent-check-orchestrator .
-B2_TEST=1 .venv/bin/python -m pytest -q tests/test_b2.py
+B2_TEST=1 .venv/bin/python -m pytest -q tests/integration/test_b2.py
 ```
 
 ## Проверка с настоящим Codex
@@ -137,6 +146,6 @@ B2_TEST=1 .venv/bin/python -m pytest -q tests/test_b2.py
 Этот тест расходует лимит ChatGPT. Он запускает одноразовые контейнеры с синтетическими заметками и существующим томом входа ChatGPT, без рабочих заметок, Telegram и B2. Используй отдельный том с тестовым входом. Без явного WIKI_CODEX_VOLUME тест пропускается.
 
 ```sh
-STACK_TEST=1 .venv/bin/python -m pytest -q tests/test_build.py
-WIKI_CODEX_VOLUME=wiki-check-login LIVE_CODEX=1 .venv/bin/python -m pytest -q tests/test_codex_live.py
+STACK_TEST=1 .venv/bin/python -m pytest -q tests/integration/test_build.py
+WIKI_CODEX_VOLUME=wiki-check-login LIVE_CODEX=1 .venv/bin/python -m pytest -q tests/integration/test_codex_live.py
 ```

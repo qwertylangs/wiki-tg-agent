@@ -6,8 +6,8 @@ import subprocess
 import sys
 import threading
 
-from workspace import Workspace, RollbackFailed
-from rpc import post, server, valid_request
+from wiki_agent.orchestrator.workspace import Workspace, RollbackFailed
+from wiki_agent.rpc import post, server, valid_request
 
 LOCAL = "127.0.0.1"
 ERRORS = {
@@ -22,7 +22,7 @@ TRANSPORT = (OSError, http.client.HTTPException, ValueError)
 
 def sync(*args):
     with open("/run/secrets/b2", "rb") as config:
-        subprocess.run([sys.executable, "/app/sync_worker.py", *args], stdin=config, check=True,
+        subprocess.run([sys.executable, "/app/wiki_agent/orchestrator/sync_worker.py", *args], stdin=config, check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 

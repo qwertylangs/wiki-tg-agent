@@ -1,6 +1,6 @@
 from pathlib import Path
 import pytest
-from workspace import Workspace
+from wiki_agent.orchestrator.workspace import Workspace
 
 
 @pytest.fixture
@@ -54,7 +54,7 @@ def test_reject(ws, bad):
 
 
 def test_rollback(ws, monkeypatch):
-    import workspace
+    from wiki_agent.orchestrator import workspace
     original = workspace.write
     def fail(target, data):
         if target.name == "Z.md":

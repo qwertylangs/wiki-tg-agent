@@ -8,8 +8,8 @@ import subprocess
 import sys
 import threading
 
-import pages
-from rpc import server, valid_request
+from wiki_agent.wiki import pages
+from wiki_agent.rpc import server, valid_request
 
 BUSY = threading.Lock()
 COMMAND = ["codex", "exec", "--ephemeral", "--skip-git-repo-check",

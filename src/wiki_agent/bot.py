@@ -10,7 +10,7 @@ from aiogram.exceptions import TelegramRetryAfter
 from aiogram.types import Message
 from aiogram.utils.token import TokenValidationError, validate_token
 
-from rpc import IMPORT, post
+from wiki_agent.rpc import IMPORT, post
 
 
 def config(path):

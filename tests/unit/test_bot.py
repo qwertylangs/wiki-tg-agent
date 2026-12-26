@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, Mock
 from aiogram.types import Message
 import pytest
 
-import bot
+from wiki_agent import bot
 
 
 def message(**fields):

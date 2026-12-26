@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
-import orchestrator as mod
+from wiki_agent.orchestrator import main as mod
 
 
 @pytest.fixture
@@ -159,7 +159,7 @@ def test_verify_move(monkeypatch, app):
     command, manifest = mod.sync.call_args.args
     assert command=="verify"
     assert json.loads(manifest)=={"AI/новый.md":sha256(b"one").hexdigest(), "старый.md":None}
-    import sync_worker
+    from wiki_agent.orchestrator import sync_worker
     monkeypatch.setattr(sys := sync_worker.sys, "argv", ["worker",command,manifest])
     for files, ok in [([],False), (list(paths),False), ([next(iter(paths))],True)]:
         monkeypatch.setattr(sys, "stdin", io.StringIO(

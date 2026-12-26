@@ -3,7 +3,7 @@ from unittest.mock import Mock
 
 import pytest
 
-import wiki_request as host
+from scripts import wiki_request as host
 
 
 @pytest.mark.parametrize("action", ["stop", "restart", "update", "start"])
@@ -31,7 +31,7 @@ def test_management(monkeypatch, tmp_path, action):
 
 @pytest.mark.parametrize("tty", [True, False])
 def test_ask(monkeypatch, tty):
-    monkeypatch.setattr("sys.argv", ["wiki_request.py", "ask"])
+    monkeypatch.setattr("sys.argv", ["scripts/wiki_request.py", "ask"])
     stdin = io.StringIO("question")
     stdin.isatty = lambda: tty
     monkeypatch.setattr("sys.stdin", stdin)

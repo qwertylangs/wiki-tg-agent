@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 
 import pytest
 
-from rpc import IMPORT
+from wiki_agent.rpc import IMPORT
 
 pytestmark = pytest.mark.skipif(os.getenv("LIVE_CODEX") != "1", reason="нужен LIVE_CODEX=1")
 
@@ -18,7 +18,7 @@ def lesson():
     volume = os.environ.get("WIKI_CODEX_VOLUME")
     if not volume:
         pytest.skip("Укажите разрешённый том сессии WIKI_CODEX_VOLUME")
-    root = Path(__file__).resolve().parents[1]
+    root = Path(__file__).resolve().parents[2]
     (root / "runtime").mkdir(exist_ok=True)
     with TemporaryDirectory(dir=root / "runtime") as directory:
         wiki = Path(directory)
@@ -35,8 +35,8 @@ def lesson():
                 "docker", "run", "--rm", "--init", "--read-only", "--cap-drop=ALL",
                 "--security-opt=no-new-privileges", "--tmpfs", "/tmp:mode=1777", "-i",
                 "-v", f"{directory}:/wiki", "-v", f"{volume}:/home/node/.codex",
-                "wiki-agent-check-wiki", "python", "-c",
-                "import sys,json; sys.path.insert(0,'/app'); import wiki_server as w; "
+                "wiki-agent-check-wiki", "python", "-P", "-c",
+                "import sys,json; from wiki_agent.wiki import server as w; "
                 "print(json.dumps(w.execute(sys.argv[1],json.load(sys.stdin))))", channel],
                 input=json.dumps(dict(question=question, **data)), text=True,
                 stdout=subprocess.PIPE, check=True, timeout=330)

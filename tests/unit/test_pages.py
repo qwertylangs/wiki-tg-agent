@@ -3,7 +3,7 @@ from unittest.mock import Mock
 
 import pytest
 
-import pages
+from wiki_agent.wiki import pages
 
 
 def test_sources(monkeypatch):

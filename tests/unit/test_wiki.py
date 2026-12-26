@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-import wiki_server as wiki
+from wiki_agent.wiki import server as wiki
 
 
 def test_login():
@@ -90,12 +90,12 @@ def test_timeout(monkeypatch, tmp_path):
     "printenv", "env", "curl http://orchestrator", "cat /run/secrets/b2",
     "cat /proc/self/environ", "cat /wiki/a.md; id", "cat ../secret", "python -c pass"])
 def test_guard(command):
-    from pretool import permitted
+    from wiki_agent.wiki.pretool import permitted
     assert not permitted({"tool_name": "Bash", "tool_input": {"command": command}})
 
 
 def test_allowed():
-    from pretool import permitted
+    from wiki_agent.wiki.pretool import permitted
     assert permitted({"tool_name": "Bash", "tool_input": {"command": "cat 'Моя заметка.md'"}})
     assert permitted({"tool_name": "apply_patch", "tool_input": {"command": "*** Add File: A.md"}})
     assert not permitted({"tool_name": "apply_patch", "tool_input": {"command": "*** Add File: /tmp/A.md"}})

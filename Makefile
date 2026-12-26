@@ -5,7 +5,7 @@ TEST_TARGETS := test-start test-stop test-restart test-ask test-logs
 .PHONY: start stop restart update ask login status logs $(TEST_TARGETS)
 
 start stop restart update ask:
-	@$(PYTHON) wiki_request.py $@
+	@$(PYTHON) scripts/wiki_request.py $@
 
 login:
 	docker compose exec wiki codex login --device-auth

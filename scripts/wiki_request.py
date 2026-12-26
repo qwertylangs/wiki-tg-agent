@@ -6,7 +6,7 @@ import re
 import subprocess
 import sys
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[1]
 ALL = ("--profile", "telegram")
 
 

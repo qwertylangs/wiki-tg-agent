@@ -11,7 +11,7 @@ import uuid
 import pytest
 
 pytestmark = pytest.mark.skipif(os.getenv("STACK_TEST") != "1", reason="нужен STACK_TEST=1")
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_stack(tmp_path):
@@ -20,28 +20,16 @@ def test_stack(tmp_path):
     telegram.write_text("TELEGRAM_OWNER_ID=42\nTELEGRAM_BOT_TOKEN=1234:FAKE_TOKEN\n")
     b2 = tmp_path / "b2.env"
     b2.write_text("B2_APPLICATION_KEY=TEST_SECRET\n")
-    worker = tmp_path / "worker.py"
-    worker.write_text("""
-import sys
-from pathlib import Path
-assert "TEST_SECRET" in sys.stdin.read()
-if sys.argv[1:]: sys.exit(0)
-with open("/state/passes", "a") as f:
-    f.write("x")
-Path("/wiki/Index.md").touch()
-Path("/wiki/English").mkdir(exist_ok=True)
-Path("/wiki/English/private.md").write_text("private")
-Path("/wiki/.hidden.md").touch()
-""")
+    fixtures = ROOT / "tests/fixtures"
     override = tmp_path / "override.json"
     override.write_text(json.dumps({"services": {
         "wiki": {"image": "wiki-agent-check-wiki", "volumes": [
-            f"{ROOT}/tests/fixture_codex:/test/codex:ro"],
+            f"{fixtures}/fixture_codex:/test/codex:ro"],
             "environment": {"PATH": "/test:/usr/local/bin:/usr/bin:/bin"}},
         "orchestrator": {"image": "wiki-agent-check-orchestrator",
-                         "volumes": [f"{worker}:/app/sync_worker.py:ro"]},
+                         "volumes": [f"{fixtures}/fixture_sync.py:/app/wiki_agent/orchestrator/sync_worker.py:ro"]},
         "bot": {"image": "wiki-agent-check-bot", "command": ["python", "fixture_bot.py"],
-                "volumes": [f"{ROOT}/tests/fixture_bot.py:/app/fixture_bot.py:ro"]}
+                "volumes": [f"{fixtures}/fixture_bot.py:/app/fixture_bot.py:ro"]}
     }}))
     env = dict(os.environ, COMPOSE_PROJECT_NAME=project, WIKI_CODEX_TIMEOUT_SECONDS="1",
                WIKI_NOTES_VOLUME=project+"-notes", WIKI_STATE_VOLUME=project+"-state",
@@ -50,7 +38,7 @@ Path("/wiki/.hidden.md").touch()
 
     def command(*args, check=True, data=None):
         if args[0] == "make" and not shutil.which("make"):
-            args = (sys.executable, "wiki_request.py", *args[1:])
+            args = (sys.executable, "scripts/wiki_request.py", *args[1:])
         return subprocess.run(args, cwd=ROOT, env=env, input=data, text=True, capture_output=True,
                               check=check, timeout=180)
 

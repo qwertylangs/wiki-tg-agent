@@ -1,8 +1,8 @@
 """Сверка с отдельным префиксом B2 внутри одноразового сервиса."""
 from pathlib import Path
 import subprocess
-import orchestrator as app
-from sync_worker import remote
+from wiki_agent.orchestrator import main as app
+from wiki_agent.orchestrator.sync_worker import remote
 
 with open("/run/secrets/b2","r") as f:
     root, env = remote(f)

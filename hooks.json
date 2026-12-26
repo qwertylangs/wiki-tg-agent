@@ -1,7 +1,0 @@
-{
-  "hooks": {
-    "PreToolUse": [{
-      "hooks": [{"type": "command", "command": "/usr/local/bin/python -I /app/pretool.py"}]
-    }]
-  }
-}
